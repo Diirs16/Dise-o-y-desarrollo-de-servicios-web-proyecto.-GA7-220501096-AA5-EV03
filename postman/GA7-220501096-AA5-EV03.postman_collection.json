@@ -1,0 +1,29 @@
+{
+  "info": {
+    "name": "GA7-220501096-AA5-EV03 - Servicio Fichas",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "GET - Obtener todas las fichas",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/fichas"
+      }
+    },
+    {
+      "name": "POST - Crear ficha",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"numeroFicha\": \"2874099\",\n  \"programa\": \"ADSO\"\n}"
+        },
+        "url": "http://localhost:3000/api/fichas"
+      }
+    }
+  ]
+}

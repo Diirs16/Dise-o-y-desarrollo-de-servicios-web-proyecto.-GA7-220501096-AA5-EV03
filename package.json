@@ -1,0 +1,18 @@
+{
+  "name": "ga7-220501096-aa5-ev03-servicios",
+  "version": "1.0.0",
+  "description": "Evidencia GA7-220501096-AA5-EV03 - Servicio backend con arquitectura de capas (Routes-Controllers-Services) y persistencia en MySQL",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "nodemon --watch src --env-file=.env index.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "mysql2": "^3.11.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.4"
+  }
+}
