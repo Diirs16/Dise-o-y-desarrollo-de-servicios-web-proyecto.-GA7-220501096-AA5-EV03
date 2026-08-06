@@ -13,3 +13,14 @@ CREATE TABLE IF NOT EXISTS fichas (
 INSERT INTO fichas (numeroFicha, programa, tieneAlerta) VALUES
     ('2874012', 'ADSO', 0),
     ('2901345', 'ADSO', 1);
+
+-- Usuarios del sistema (autenticación). password_hash se genera con bcrypt,
+-- nunca se guarda la contraseña en texto plano. Usa `npm run seed` para crear
+-- un usuario de prueba con contraseña conocida (ver db/seed.js).
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(150) NOT NULL,
+    email VARCHAR(150) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);

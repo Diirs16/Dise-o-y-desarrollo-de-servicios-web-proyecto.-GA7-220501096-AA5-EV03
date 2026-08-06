@@ -6,10 +6,14 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon --watch src --env-file=.env index.js"
+    "dev": "nodemon --watch src --env-file=.env index.js",
+    "seed": "node db/seed.js"
   },
   "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.6.1",
     "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.3",
     "mysql2": "^3.11.0"
   },
   "devDependencies": {

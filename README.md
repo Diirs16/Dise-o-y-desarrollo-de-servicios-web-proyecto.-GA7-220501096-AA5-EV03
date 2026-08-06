@@ -50,7 +50,8 @@ Abre una terminal (PowerShell) dentro de la carpeta `GA7-220501096-AA5-EV03-Serv
 npm install
 ```
 
-Esto descarga `express`, `mysql2` y `nodemon` a `node_modules/`. Solo se hace una vez.
+Esto descarga `express`, `mysql2`, `bcryptjs`, `jsonwebtoken`, `dotenv` y `nodemon` a
+`node_modules/`. Solo se hace una vez.
 
 ---
 
@@ -74,6 +75,20 @@ DB_NAME=fichas_db
 DB_USER=root
 DB_PASSWORD=
 DB_PORT=3310
+
+JWT_SECRET=<genera el tuyo, ver abajo>
+JWT_EXPIRES_IN=1h
+
+SEED_USER_EMAIL=admin@sena.edu.co
+SEED_USER_PASSWORD=Admin123!
+SEED_USER_NOMBRE=Administrador Fichas
+```
+
+`JWT_SECRET` es la clave con la que se firman los tokens: **nunca** la subas a un repositorio
+público ni reutilices el valor de ejemplo. Genera una propia con:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
 XAMPP normalmente trae el usuario `root` **sin contraseña**, así que puedes dejar
@@ -108,6 +123,20 @@ usuario tiene contraseña.)
 
 ---
 
+## 4.1 Crear el usuario de prueba (login)
+
+Con la BD ya creada, ejecuta:
+
+```bash
+npm run seed
+```
+
+Esto inserta (o actualiza) un usuario cuya contraseña se guarda **cifrada con bcrypt**
+(`bcryptjs`, 10 rounds de salt) — nunca en texto plano. Por defecto usa las credenciales de
+`SEED_USER_EMAIL` / `SEED_USER_PASSWORD` del `.env` (`admin@sena.edu.co` / `Admin123!`).
+
+---
+
 ## 5. Levantar el servidor
 
 ```bash
@@ -135,36 +164,69 @@ Para detener el servidor: `Ctrl + C` en la terminal.
 
 1. Abre Postman → **Import**.
 2. Selecciona el archivo `postman/GA7-220501096-AA5-EV03.postman_collection.json` de este proyecto.
-3. Ejecuta la petición **GET - Obtener todas las fichas** → debieras ver las 2 fichas de ejemplo.
-4. Ejecuta la petición **POST - Crear ficha** (ya trae un body de ejemplo) → debieras ver un `201`
-   con la ficha creada. Vuelve a correr el GET para confirmar que ahora aparecen 3 fichas.
+3. Ejecuta **GET - Obtener todas las fichas (sin token -> 401)** → debieras ver `401 Unauthorized`
+   ("No token provided"). Así se confirma que la ruta quedó protegida.
+4. Ejecuta **POST - Login** con el body de ejemplo (`admin@sena.edu.co` / `Admin123!`) → copia el
+   valor completo del campo `token` de la respuesta (incluye `Bearer `).
+5. En Postman, crea una variable de colección/entorno `token` con ese valor (sin el prefijo
+   `Bearer `, la colección ya lo antepone en el header `Authorization: Bearer {{token}}`).
+6. Ejecuta **GET - Obtener todas las fichas (con token)** → ahora responde `200 OK` con las fichas.
+7. Ejecuta **POST - Crear ficha (con token)** → debieras ver un `201` con la ficha creada.
 
 ### Opción B — PowerShell (sin instalar nada extra)
 
 Con el servidor corriendo, en **otra** terminal:
 
 ```powershell
-# Obtener todas las fichas
-Invoke-RestMethod -Uri http://localhost:3000/api/fichas -Method GET
+# Login: obtener el token
+$login = Invoke-RestMethod -Uri http://localhost:3000/api/auth/login -Method POST -ContentType "application/json" -Body '{"email":"admin@sena.edu.co","password":"Admin123!"}'
+$token = $login.token
 
-# Crear una ficha nueva
-Invoke-RestMethod -Uri http://localhost:3000/api/fichas -Method POST -ContentType "application/json" -Body '{"numeroFicha":"2874099","programa":"ADSO"}'
+# Obtener todas las fichas (con token)
+Invoke-RestMethod -Uri http://localhost:3000/api/fichas -Method GET -Headers @{ Authorization = $token }
+
+# Crear una ficha nueva (con token)
+Invoke-RestMethod -Uri http://localhost:3000/api/fichas -Method POST -ContentType "application/json" -Headers @{ Authorization = $token } -Body '{"numeroFicha":"2874099","programa":"ADSO"}'
 ```
 
-### Opción C — navegador (solo para el GET)
+### Opción C — navegador
 
-Con el servidor corriendo, abre `http://localhost:3000/api/fichas` en el navegador.
+Ya no aplica para `/api/fichas`: al quedar protegida por JWT, una petición GET directa desde el
+navegador (sin cabecera `Authorization`) devuelve `401 Unauthorized`.
 
 ---
 
 ## 7. Endpoints — referencia rápida
 
-| Método | Ruta          | Descripción                          |
-|--------|---------------|---------------------------------------|
-| GET    | `/api/fichas` | Lista todas las fichas registradas   |
-| POST   | `/api/fichas` | Crea una nueva ficha                  |
+| Método | Ruta               | Protegida | Descripción                          |
+|--------|--------------------|-----------|---------------------------------------|
+| POST   | `/api/auth/login`  | No        | Autentica un usuario y devuelve un JWT |
+| GET    | `/api/fichas`      | Sí (JWT)  | Lista todas las fichas registradas   |
+| POST   | `/api/fichas`      | Sí (JWT)  | Crea una nueva ficha                  |
 
-**GET /api/fichas** → `200 OK`
+**POST /api/auth/login** — body:
+
+```json
+{ "email": "admin@sena.edu.co", "password": "Admin123!" }
+```
+
+→ `200 OK`
+
+```json
+{
+  "mensaje": "¡Autenticación exitosa!",
+  "usuario": { "id": 1, "email": "admin@sena.edu.co", "nombre": "Administrador Fichas" },
+  "token": "Bearer eyJhbGciOi..."
+}
+```
+
+→ `400` si falta `email` o `password`. → `401` si las credenciales son incorrectas.
+
+Para consumir `/api/fichas` copia el valor de `token` completo (incluye el prefijo `Bearer `) y
+pégalo en la cabecera `Authorization` de la petición. Sin esa cabecera, o con un token inválido
+o expirado, el middleware responde `401`/`403` antes de tocar la base de datos.
+
+**GET /api/fichas** (con `Authorization: Bearer <token>`) → `200 OK`
 
 ```json
 {
@@ -201,29 +263,69 @@ datos (por ejemplo, `numeroFicha` repetido, ya que es `UNIQUE`).
 
 ```
 GA7-220501096-AA5-EV03-Servicios/
-├── index.js                       # Punto de entrada: levanta el servidor
+├── index.js                       # Punto de entrada: carga .env y levanta el servidor
 ├── src/
-│   ├── app.js                     # Configuración de Express y registro de rutas
+│   ├── app.js                     # Configuración de Express, registro de rutas y middleware
 │   ├── config/db.js               # Pool de conexión a MySQL
-│   ├── routes/fichaRoutes.js      # Capa de Rutas
-│   ├── controllers/fichaController.js  # Capa de Controladores
-│   └── services/fichaService.js   # Capa de Servicios
-└── db/schema.sql                  # Script de creación de tabla + datos de ejemplo
+│   ├── middlewares/authMiddleware.js   # Verifica el JWT en rutas protegidas
+│   ├── routes/fichaRoutes.js      # Capa de Rutas (fichas)
+│   ├── routes/authRoutes.js       # Capa de Rutas (login)
+│   ├── controllers/fichaController.js  # Capa de Controladores (fichas)
+│   ├── controllers/authController.js   # Capa de Controladores (login)
+│   ├── services/fichaService.js   # Capa de Servicios (fichas)
+│   └── services/authService.js    # Capa de Servicios (bcrypt + JWT)
+├── db/schema.sql                  # Script de creación de tablas + datos de ejemplo
+└── db/seed.js                     # Crea el usuario de prueba con contraseña cifrada
 ```
 
 Cada capa tiene **un único rol** (independencia de roles):
 
-1. **Routes** (`fichaRoutes.js`) — solo recibe la petición HTTP (`GET`/`POST`) y la delega al
-   controlador correspondiente. No sabe nada de lógica de negocio ni de datos.
-2. **Controllers** (`fichaController.js`) — gestiona `req`/`res`: valida que vengan los campos
-   obligatorios y arma la respuesta HTTP (código de estado + JSON). No accede directamente a la
-   base de datos.
-3. **Services** (`fichaService.js`) — único punto de acceso a los datos: aquí van las consultas
-   SQL (`SELECT`, `INSERT`) contra MySQL a través del pool de `config/db.js`.
+1. **Routes** (`fichaRoutes.js`, `authRoutes.js`) — solo reciben la petición HTTP y la delegan al
+   controlador correspondiente. No saben nada de lógica de negocio ni de datos.
+2. **Controllers** (`fichaController.js`, `authController.js`) — gestionan `req`/`res`: validan
+   que vengan los campos obligatorios y arman la respuesta HTTP (código de estado + JSON). No
+   acceden directamente a la base de datos ni firman tokens.
+3. **Services** (`fichaService.js`, `authService.js`) — único punto de acceso a los datos y a la
+   lógica sensible: las consultas SQL contra MySQL, el hash/verificación de contraseñas con
+   `bcryptjs` y la firma/verificación de JWT con `jsonwebtoken`.
+4. **Middlewares** (`authMiddleware.js`) — intercepta la petición *antes* de llegar a la ruta:
+   extrae el token del header `Authorization`, lo valida y solo si es correcto llama a `next()`.
 
 Si te preguntan **por qué separar así**: si mañana cambias de MySQL a otra base de datos, solo
-modificas `fichaService.js` — rutas y controladores quedan intactos. Y si cambias de Express a
+modificas los `*Service.js` — rutas y controladores quedan intactos. Y si cambias de Express a
 otro framework, solo tocas rutas/controladores — el servicio no se entera.
+
+### Módulo de autenticación (JWT + bcrypt)
+
+- **Registro/seed** (`db/seed.js`): la contraseña nunca se guarda en texto plano — se cifra con
+  `bcrypt.hash(password, 10)` (10 rounds de salt) antes de insertarla en `usuarios.password_hash`.
+- **Login** (`POST /api/auth/login`, `authService.validarCredenciales`): busca el usuario por
+  email y compara la contraseña recibida contra el hash guardado con `bcrypt.compare()` — la
+  contraseña en texto plano nunca se compara ni se almacena directamente.
+- **Emisión del token** (`authService.generarToken`): si las credenciales son válidas, se firma
+  un JWT con `jsonwebtoken` (`jwt.sign`) usando `JWT_SECRET` (clave secreta solo del servidor,
+  fuera del código fuente, en `.env`) y expiración configurable (`JWT_EXPIRES_IN`, 1h por
+  defecto). El payload solo lleva `id`, `email` y `nombre` — nunca la contraseña ni el hash.
+- **Protección de rutas** (`authMiddleware.verificarAutenticacion`): toda petición a
+  `/api/fichas` pasa primero por este middleware, que extrae el token de
+  `Authorization: Bearer <token>`, lo valida con `jwt.verify()` y solo dejar pasar la petición si
+  la firma y la expiración son correctas. Sin token → `401`. Token inválido o vencido → `403`.
+
+### Contraseña cifrada vs. token firmado (no confundir)
+
+Son dos mecanismos distintos y no deben mezclarse conceptualmente:
+
+| | Contraseña (bcrypt) | Token (JWT) |
+|---|---|---|
+| Operación | **Cifrado irreversible** (hash) | **Firma digital** (HMAC-SHA256) |
+| ¿Se puede leer el contenido? | No, ni el propio servidor puede revertir el hash | Sí — el payload (`id`, `email`, `nombre`) va en Base64, legible por cualquiera que lo intercepte (probalo en [jwt.io](https://jwt.io)) |
+| ¿Qué evita que lo roben/falsifiquen? | Nunca viaja ni se guarda en texto plano | La firma: sin conocer `JWT_SECRET` nadie puede generar un token válido ni modificar uno existente sin invalidar la firma |
+| Protección adicional | Salt de 10 rounds (anti fuerza bruta / rainbow tables) | Expiración corta (`JWT_EXPIRES_IN=1h`) — un token robado deja de servir automáticamente |
+
+**Importante para producción:** el servidor corre por ahora en `http://localhost` (HTTP plano),
+suficiente para la evidencia académica en un mismo equipo. Si este backend se despliega en un
+servidor real, el tráfico debe ir por **HTTPS/TLS** — ahí sí el token queda cifrado en tránsito
+mientras viaja por la red; JWT por sí solo nunca reemplaza esa capa.
 
 ---
 
@@ -237,6 +339,10 @@ otro framework, solo tocas rutas/controladores — el servicio no se entera.
 | `EADDRINUSE: address already in use :::3000` | Ya hay algo corriendo en el puerto 3000 (quizás otra instancia del mismo servidor) | Cierra la otra terminal, o cambia `PORT` en `.env` |
 | POST responde `500` con "Error al guardar la ficha" | `numeroFicha` repetido (la columna es `UNIQUE`) | Usa un `numeroFicha` distinto |
 | `Cannot find module 'express'` | No corriste `npm install` | Ejecuta el paso 2 |
+| `Error: JWT_SECRET no está configurado...` | Falta la variable en `.env` | Genera un valor con el comando del paso 3 y agrégalo a `.env` |
+| `{"mensaje":"No token provided"}` (401) | No enviaste la cabecera `Authorization` | Haz login primero y copia el `token` completo en el header |
+| `{"mensaje":"Token inválido o expirado"}` (403) | El JWT venció (`JWT_EXPIRES_IN`) o es incorrecto | Vuelve a hacer login para obtener un token nuevo |
+| `{"mensaje":"Correo o contraseña incorrectos"}` (401) en login | El usuario no existe o la contraseña no coincide | Corre `npm run seed` para crear el usuario de prueba |
 
 ---
 
